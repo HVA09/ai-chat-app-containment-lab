@@ -1,0 +1,46 @@
+name: Containment host preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containment-host-preflight
+  cancel-in-progress: true
+
+jobs:
+  inspect-host:
+    name: Read-only Linux and cgroup v2 inspection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Inspect runner without changing host state
+        shell: bash
+        run: |
+          set +e
+          echo "=== RUNNER IMAGE ==="
+          uname -a
+          cat /etc/os-release
+          echo "=== IDENTITY ==="
+          id
+          echo "=== CGROUP MOUNT ==="
+          findmnt -T /sys/fs/cgroup -o TARGET,FSTYPE,OPTIONS 2>&1
+          grep -E 'cgroup2?|/sys/fs/cgroup' /proc/mounts
+          echo "=== CGROUP V2 ROOT ==="
+          sudo ls -la /sys/fs/cgroup 2>&1 | head -80
+          echo "=== CONTROLLERS ==="
+          sudo cat /sys/fs/cgroup/cgroup.controllers 2>&1
+          echo "=== SUBTREE CONTROL ==="
+          sudo cat /sys/fs/cgroup/cgroup.subtree_control 2>&1
+          echo "=== CURRENT PROCESS CGROUP ==="
+          cat /proc/self/cgroup
+          echo "=== CGROUP V2 WRITE ACCESS (NO WRITE ATTEMPT) ==="
+          if sudo test -r /sys/fs/cgroup/cgroup.controllers; then echo "ROOT_CONTROLLERS_READABLE=yes"; else echo "ROOT_CONTROLLERS_READABLE=no"; fi
+          if sudo test -w /sys/fs/cgroup; then echo "ROOT_WRITABLE_AS_SUDO=yes"; else echo "ROOT_WRITABLE_AS_SUDO=no"; fi
+          if test -w /sys/fs/cgroup; then echo "ROOT_WRITABLE_AS_RUNNER=yes"; else echo "ROOT_WRITABLE_AS_RUNNER=no"; fi
+          echo "=== CGROUP COMMANDS ==="
+          command -v systemd-run || true
+          command -v cgcreate || true
+          echo "=== END: READ-ONLY PREFLIGHT ==="
