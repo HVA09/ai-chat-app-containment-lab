@@ -78,7 +78,7 @@ def coordinator(manifest, parent, parent_cg, boot, nonce, fixture, marker, gate)
         if not Path(marker).is_file() or Path(marker).read_text()!="SOURCE_OPENED_AFTER_MEMBERSHIP_VERIFICATION":
             raise RuntimeError("source-open marker missing")
         data={"nonce":nonce,"boot_id":boot,"parent_cgroup":parent_cg,"child_cgroup":target_cg,
-              "child_path":child,"coordinator_pid":os.getpid(),"coordinator_starttime":starttime(os.getpid()),
+              "child_path":child,"coordinator_pid":os.getpid(),"coordinator_starttime":starttime(os.getpid()),"coordinator_cgroup":pcg(os.getpid()),
               "worker_pids":[pids["worker"],pids["descendant"]],"membership":membership,
               "source_open_marker":Path(marker).read_text()}
         tmp=manifest+".tmp"
@@ -113,6 +113,7 @@ def await_exit(pid, expected, timeout):
     raise TimeoutError("coordinator exit observation timed out")
 
 def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
+    coord_pid=int(coord_pid)
     proof={"role":"independent-guardian","guardian_pid":os.getpid(),"guardian_cgroup":pcg(os.getpid()),"nonce":nonce}
     try:
         if proof["guardian_cgroup"]!=parent_cg: raise RuntimeError("guardian not sibling in parent cgroup")
@@ -123,7 +124,9 @@ def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
         if d.get("nonce")!=nonce or d.get("boot_id")!=boot: raise RuntimeError("nonce/boot identity mismatch")
         if d.get("coordinator_pid")!=coord_pid or d.get("parent_cgroup")!=parent_cg:
             raise RuntimeError("coordinator or parent identity mismatch")
-        if pcg(coord_pid)!=parent_cg: raise RuntimeError("coordinator is not a sibling in the expected parent cgroup")
+        if d.get("coordinator_cgroup")!=parent_cg: raise RuntimeError("manifest coordinator cgroup mismatch")
+        if Path(f"/proc/{coord_pid}").exists() and pcg(coord_pid)!=parent_cg:
+            raise RuntimeError("live coordinator is not a sibling in the expected parent cgroup")
         child=os.path.realpath(d["child_path"]); parent_real=os.path.realpath(parent)
         name="guardian-crash-poc-"+nonce[:16]
         if os.path.dirname(child)!=parent_real or os.path.basename(child)!=name:
