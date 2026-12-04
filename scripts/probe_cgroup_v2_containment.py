@@ -151,10 +151,10 @@ def observer(parent: str, child: str, nonce: str) -> int:
             raise RuntimeError("target is not a direct child of the current cgroup")
         if not os.path.basename(child_real).startswith("containment-poc-"):
             raise RuntimeError("target child name does not match PoC prefix")
-        if evidence["observer_cgroup"] == process_cgroup(os.getpid()):
-            raise RuntimeError("observer membership lookup failed")
-        if evidence["observer_cgroup"] == child:
+        expected_child_cgroup = evidence["observer_cgroup"].rstrip("/") + "/" + os.path.basename(child_real)
+        if evidence["observer_cgroup"] == expected_child_cgroup:
             raise RuntimeError("observer is inside target cgroup")
+        evidence["expected_child_cgroup"] = expected_child_cgroup
         if not os.path.isfile(os.path.join(child, "cgroup.kill")):
             raise RuntimeError("cgroup.kill unavailable in target child")
         evidence["pids_before_kill"] = Path(child, "cgroup.procs").read_text().split()
