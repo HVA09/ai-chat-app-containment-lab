@@ -42,7 +42,7 @@ class Identity:
 class PlacementProof:
     identity: Identity
     all_processes_placed: bool
-    source_open_after_placement: bool
+    hold_committed_before_source_open: bool
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,7 @@ class HoldRecord:
     state: str = "preparing"
     version: int = 0
     source_retained: bool = True
+    trusted_verifiers: frozenset[str] = field(default_factory=lambda: frozenset({"guardian-A"}), repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def _check_cas(self, expected_version: int) -> None:
@@ -89,11 +90,17 @@ class HoldRecord:
             if not isinstance(proof, PlacementProof):
                 raise TypeError("typed placement proof required")
             self._check_identity(proof.identity)
-            if not proof.all_processes_placed or not proof.source_open_after_placement:
-                raise LifecycleError("placement/source-open ordering proof incomplete")
+            if not proof.all_processes_placed or not proof.hold_committed_before_source_open:
+                raise LifecycleError("hold commit/placement proof incomplete")
             self.state = "active"
             self.version += 1
             return self.version
+
+    def authorize_source_open(self) -> bool:
+        with self._lock:
+            if self.state != "active" or not self.source_retained:
+                raise InvalidTransition("source access is allowed only while the hold is active")
+            return True
 
     def mark_unresolved(self, *, expected_version: int, claim_token: str,
                         generation: int) -> int:
@@ -109,8 +116,7 @@ class HoldRecord:
             return self.version
 
     def release_verified(self, *, expected_version: int, claim_token: str,
-                         generation: int, proof: VerifierProof,
-                         trusted_verifiers: frozenset[str]) -> int:
+                         generation: int, proof: VerifierProof) -> int:
         with self._lock:
             self._check_cas(expected_version)
             if self.state != "unresolved":
@@ -120,7 +126,7 @@ class HoldRecord:
             if not isinstance(proof, VerifierProof):
                 raise TypeError("authenticated verifier proof required; labels/timestamps are not proof")
             self._check_identity(proof.identity)
-            if not proof.verifier_id or proof.verifier_id not in trusted_verifiers:
+            if not proof.verifier_id or proof.verifier_id not in self.trusted_verifiers:
                 raise LifecycleError("verifier is not in the trusted verifier set")
             if not proof.verifier_is_trusted or not proof.authenticated_envelope_valid:
                 raise LifecycleError("verifier evidence authentication failed")
@@ -149,7 +155,7 @@ def sample_identity(**overrides) -> Identity:
 
 
 def placement(identity: Identity | None = None, **overrides) -> PlacementProof:
-    values = dict(all_processes_placed=True, source_open_after_placement=True)
+    values = dict(all_processes_placed=True, hold_committed_before_source_open=True)
     values.update(overrides)
     return PlacementProof(identity or sample_identity(), **values)
 
@@ -167,8 +173,6 @@ def verifier(identity: Identity | None = None, **overrides) -> VerifierProof:
 
 
 class HoldLifecycleModelTests(unittest.TestCase):
-    trusted = frozenset({"guardian-A"})
-
     def setUp(self):
         self.identity = sample_identity()
         self.hold = HoldRecord(self.identity)
@@ -186,7 +190,6 @@ class HoldLifecycleModelTests(unittest.TestCase):
             claim_token=self.identity.claim_token,
             generation=self.identity.generation,
             proof=proof or verifier(self.identity, **kwargs),
-            trusted_verifiers=self.trusted,
         )
 
     def test_preparing_to_active_requires_ordered_placement_proof(self):
@@ -195,6 +198,18 @@ class HoldLifecycleModelTests(unittest.TestCase):
         )
         self.assertEqual((self.hold.state, version), ("active", 1))
         self.assertTrue(self.hold.source_retained)
+
+    def test_source_access_is_allowed_only_after_activation(self):
+        with self.assertRaises(InvalidTransition):
+            self.hold.authorize_source_open()
+        self.hold.activate(expected_version=0, claim_token="claim-A", proof=placement(self.identity))
+        self.assertTrue(self.hold.authorize_source_open())
+        self.hold.mark_unresolved(expected_version=1, claim_token="claim-A", generation=7)
+        with self.assertRaises(InvalidTransition):
+            self.hold.authorize_source_open()
+        self.hold.release_verified(expected_version=2, claim_token="claim-A", generation=7, proof=verifier(self.identity))
+        with self.assertRaises(InvalidTransition):
+            self.hold.authorize_source_open()
 
     def test_incomplete_placement_never_activates(self):
         with self.assertRaises(LifecycleError):
@@ -239,7 +254,7 @@ class HoldLifecycleModelTests(unittest.TestCase):
         with self.assertRaises(BindingMismatch):
             self.hold.release_verified(
                 expected_version=1, claim_token="stale-claim", generation=7,
-                proof=verifier(self.identity), trusted_verifiers=self.trusted,
+                proof=verifier(self.identity),
             )
         with self.assertRaises(BindingMismatch):
             self.hold.release_verified(
@@ -300,7 +315,7 @@ class HoldLifecycleModelTests(unittest.TestCase):
             try:
                 self.hold.release_verified(
                     expected_version=1, claim_token="claim-A", generation=7,
-                    proof=verifier(self.identity), trusted_verifiers=self.trusted,
+                    proof=verifier(self.identity),
                 )
                 outcomes.append("released")
             except StaleVersion:
