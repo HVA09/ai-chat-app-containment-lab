@@ -66,7 +66,7 @@ class HoldRecord:
     state: str = "preparing"
     version: int = 0
     source_retained: bool = True
-    trusted_verifiers: frozenset[str] = field(default_factory=lambda: frozenset({"guardian-A"}), repr=False)
+    _trusted_verifiers: frozenset[str] = field(default_factory=lambda: frozenset({"guardian-A"}), repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def _check_cas(self, expected_version: int) -> None:
@@ -126,7 +126,7 @@ class HoldRecord:
             if not isinstance(proof, VerifierProof):
                 raise TypeError("authenticated verifier proof required; labels/timestamps are not proof")
             self._check_identity(proof.identity)
-            if not proof.verifier_id or proof.verifier_id not in self.trusted_verifiers:
+            if not proof.verifier_id or proof.verifier_id not in self._trusted_verifiers:
                 raise LifecycleError("verifier is not in the trusted verifier set")
             if not proof.verifier_is_trusted or not proof.authenticated_envelope_valid:
                 raise LifecycleError("verifier evidence authentication failed")
@@ -259,7 +259,7 @@ class HoldLifecycleModelTests(unittest.TestCase):
         with self.assertRaises(BindingMismatch):
             self.hold.release_verified(
                 expected_version=1, claim_token="claim-A", generation=6,
-                proof=verifier(self.identity), trusted_verifiers=self.trusted,
+                proof=verifier(self.identity),
             )
         self.assertTrue(self.hold.source_retained)
 
