@@ -123,6 +123,7 @@ def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
         if d.get("nonce")!=nonce or d.get("boot_id")!=boot: raise RuntimeError("nonce/boot identity mismatch")
         if d.get("coordinator_pid")!=coord_pid or d.get("parent_cgroup")!=parent_cg:
             raise RuntimeError("coordinator or parent identity mismatch")
+        if pcg(coord_pid)!=parent_cg: raise RuntimeError("coordinator is not a sibling in the expected parent cgroup")
         child=os.path.realpath(d["child_path"]); parent_real=os.path.realpath(parent)
         name="guardian-crash-poc-"+nonce[:16]
         if os.path.dirname(child)!=parent_real or os.path.basename(child)!=name:
@@ -165,7 +166,7 @@ def main():
         evidence["error"]="current cgroup is not writable"; print(json.dumps(evidence)); return 2
     boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(); nonce=uuid.uuid4().hex
     evidence.update({"boot_id":boot,"parent_cgroup":parent_cg,"nonce":nonce,"harness_pid":os.getpid()})
-    coord=guardian_proc=None; child=None
+    coord=guardian_proc=None; child=os.path.join(parent,"guardian-crash-poc-"+nonce[:16])
     with tempfile.TemporaryDirectory(prefix="guardian-crash-poc-") as tmp:
         manifest=os.path.join(tmp,"manifest.json"); fixture=os.path.join(tmp,"fixture.bin")
         marker=os.path.join(tmp,"source-open.marker"); gate=os.path.join(tmp,"start-coordinator")
