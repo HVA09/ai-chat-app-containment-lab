@@ -24,7 +24,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      # Every run is isolated to this lab branch and a disposable hosted runner.\n      - name: Validate PoC syntax
         run: python3 -m py_compile scripts/probe_independent_guardian_coordinator_crash.py
 
       - name: Run isolated coordinator-crash test
