@@ -1,0 +1,59 @@
+name: Observer-loss fail-closed fault injection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observer-loss:
+    name: Inject observer loss and verify fail-closed cleanup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout private lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Validate probe syntax
+        run: python3 -m py_compile scripts/probe_cgroup_v2_containment.py
+
+      - name: Run observer-loss injection (INCONCLUSIVE is expected)
+        shell: bash
+        run: |
+          set +e
+          sudo -E python3 scripts/probe_cgroup_v2_containment.py --inject-observer-loss | tee observer-loss-evidence.json
+          probe_status=${PIPESTATUS[0]}
+          if [[ "$probe_status" -eq 0 ]]; then
+            echo "ERROR: injected observer loss unexpectedly returned success"
+            exit 1
+          fi
+          if ! grep -q '"status": "INCONCLUSIVE"' observer-loss-evidence.json; then
+            echo "ERROR: evidence did not record INCONCLUSIVE"
+            exit 1
+          fi
+          if ! grep -q 'observer_failed_closed_no_release_proof' observer-loss-evidence.json; then
+            echo "ERROR: missing fail-closed observer marker"
+            exit 1
+          fi
+          if ! grep -q 'OWNED_CHILD_KILLED_EMPTY_AND_REMOVED' observer-loss-evidence.json; then
+            echo "ERROR: owned child cleanup was not confirmed"
+            exit 1
+          fi
+          if grep -q '"status": "PASS' observer-loss-evidence.json; then
+            echo "ERROR: PASS must never be emitted for injected observer loss"
+            exit 1
+          fi
+          echo "PASS: injected observer loss remained INCONCLUSIVE and owned-child cleanup was confirmed"
+
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: observer-loss-fault-injection-evidence
+          path: observer-loss-evidence.json
+          if-no-files-found: warn
+          retention-days: 3
