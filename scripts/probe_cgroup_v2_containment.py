@@ -22,7 +22,7 @@ from pathlib import Path
 
 
 WORKER = r"""
-import subprocess, sys, time
+import os, subprocess, sys, time
 python, fixture, marker, parent_control, drop_uid, drop_gid = sys.argv[1:]
 def gate():
     line = sys.stdin.readline()
@@ -249,7 +249,8 @@ def main() -> int:
             marker = os.path.join(tmp, "source-open.marker")
             Path(fixture).write_bytes(b"disposable fixture only")
             worker = subprocess.Popen(
-                [sys.executable, "-c", WORKER, sys.executable, fixture, marker, parent,\n                 str(drop_uid), str(drop_gid)],
+                [sys.executable, "-c", WORKER, sys.executable, fixture, marker, parent,
+                 str(drop_uid), str(drop_gid)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1,
             )
@@ -261,6 +262,14 @@ def main() -> int:
                 raise RuntimeError("supervisor membership verification failed")
             evidence["supervisor_pid"] = worker.pid
             evidence["sequence"].append("supervisor_placed_and_verified")
+
+            worker.stdin.write("DROP_PRIVILEGES\n")
+            worker.stdin.flush()
+            escape_result = read_line_timeout(worker.stdout, 4)
+            evidence["parent_control_write_probe"] = escape_result
+            if not escape_result.startswith("ESCAPE_WRITES_DENIED:"):
+                raise RuntimeError("unprivileged parent-control write-denial probe failed: " + escape_result)
+            evidence["sequence"].append("worker_dropped_privileges_parent_controls_write_denied")
 
             worker.stdin.write("START_HELPER\n")
             worker.stdin.flush()
