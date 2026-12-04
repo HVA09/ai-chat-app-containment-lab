@@ -1,0 +1,25 @@
+name: Disposable cgroup-v2 containment PoC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  containment-probe:
+    name: Probe delegated cgroup-v2 subtree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout private lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run fail-closed disposable containment probe
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo -E python3 scripts/probe_cgroup_v2_containment.py | tee cgroup-v2-evidence.json
