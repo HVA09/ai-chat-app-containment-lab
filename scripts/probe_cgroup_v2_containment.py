@@ -205,6 +205,20 @@ def observer(parent: str, child: str, nonce: str, expected_parent_cgroup: str) -
 def main() -> int:
     if len(sys.argv) == 6 and sys.argv[1] == "--observe":
         return observer(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    if len(sys.argv) == 6 and sys.argv[1] == "--observe-injected-loss":
+        # Deterministic fault injection: the observer exits before reading or
+        # changing the target cgroup. The coordinator must fail closed.
+        print(json.dumps({
+            "role": "independent-observer-process",
+            "nonce": sys.argv[4],
+            "observer_pid": os.getpid(),
+            "observer_cgroup": process_cgroup(os.getpid()),
+            "target_child": sys.argv[3],
+            "status": "INCONCLUSIVE_INJECTED_OBSERVER_EXIT",
+        }, sort_keys=True), flush=True)
+        return 3
+
+    inject_observer_loss = "--inject-observer-loss" in sys.argv[1:]
 
     evidence = {
         "status": "INCONCLUSIVE",
@@ -308,14 +322,16 @@ def main() -> int:
             os.kill(worker.pid, signal.SIGKILL)
             worker.wait(timeout=3)
             evidence["sequence"].append("supervisor_killed_abruptly")
+            observer_mode = "--observe-injected-loss" if inject_observer_loss else "--observe"
             observer_proc = subprocess.Popen(
-                [sys.executable, os.path.abspath(__file__), "--observe", parent, child, evidence["nonce"], cg_path],
+                [sys.executable, os.path.abspath(__file__), observer_mode, parent, child, evidence["nonce"], cg_path],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             observer_output, observer_error = observer_proc.communicate(timeout=12)
             evidence["observer"] = json.loads(observer_output.strip().splitlines()[-1])
             if observer_proc.returncode != 0:
-                raise RuntimeError("independent observer did not confirm populated=0: " + observer_error[-1000:])
+                evidence["sequence"].append("observer_failed_closed_no_release_proof")
+                raise RuntimeError("independent observer did not confirm populated=0 (exit " + str(observer_proc.returncode) + "): " + observer_error[-1000:])
             evidence["sequence"].append("independent_observer_confirmed_populated_0")
 
         final_events = read_events(child)
@@ -331,9 +347,20 @@ def main() -> int:
         evidence["error"] = f"{type(exc).__name__}: {exc}"
         if child and os.path.isdir(child):
             try:
-                evidence["final_events_on_error"] = read_events(child)
-            except Exception:
-                pass
+                evidence["events_before_failure_cleanup"] = read_events(child)
+                Path(child, "cgroup.kill").write_text("1")
+                cleanup_deadline = time.monotonic() + 3
+                while time.monotonic() < cleanup_deadline and read_events(child).get("populated") != 0:
+                    time.sleep(0.05)
+                cleanup_events = read_events(child)
+                evidence["failure_cleanup_events"] = cleanup_events
+                if cleanup_events.get("populated") == 0:
+                    os.rmdir(child)
+                    evidence["failure_cleanup"] = "OWNED_CHILD_KILLED_EMPTY_AND_REMOVED"
+                else:
+                    evidence["failure_cleanup"] = "INCONCLUSIVE_OWNED_CHILD_STILL_POPULATED"
+            except Exception as cleanup_exc:
+                evidence["failure_cleanup"] = f"INCONCLUSIVE_CLEANUP_ERROR: {type(cleanup_exc).__name__}: {cleanup_exc}"
         print(json.dumps(evidence, sort_keys=True, indent=2), flush=True)
         return 2
     finally:
