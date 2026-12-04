@@ -23,12 +23,35 @@ from pathlib import Path
 
 WORKER = r"""
 import subprocess, sys, time
-python, fixture, marker = sys.argv[1:]
+python, fixture, marker, parent_control, drop_uid, drop_gid = sys.argv[1:]
 def gate():
     line = sys.stdin.readline()
     if not line:
         raise SystemExit("gate closed")
     return line.strip()
+if gate() != "DROP_PRIVILEGES":
+    raise SystemExit("bad privilege-drop gate")
+os.setgroups([])
+os.setgid(int(drop_gid))
+os.setuid(int(drop_uid))
+if os.geteuid() == 0 or os.getegid() == 0:
+    raise SystemExit("worker did not drop root privileges")
+denied = []
+unexpected = []
+for control in ("cgroup.procs", "cgroup.subtree_control", "cgroup.kill"):
+    try:
+        fd = os.open(parent_control + "/" + control, os.O_WRONLY | os.O_CLOEXEC)
+    except PermissionError:
+        denied.append(control)
+    else:
+        os.close(fd)
+        unexpected.append(control)
+if unexpected:
+    print("ESCAPE_WRITE_OPEN_ALLOWED:" + ",".join(unexpected), flush=True)
+    raise SystemExit("unprivileged worker can open parent cgroup controls for writing")
+print("ESCAPE_WRITES_DENIED:" + ",".join(denied), flush=True)
+if len(denied) != 3:
+    raise SystemExit("parent cgroup write-denial probe incomplete")
 if gate() != "START_HELPER":
     raise SystemExit("bad helper gate")
 helper_code = r'''
@@ -200,6 +223,14 @@ def main() -> int:
         cg_path, parent, mount_root = locate_current_cgroup()
         evidence.update({"current_cgroup": cg_path, "parent_dir": parent,
                          "mount_root": mount_root})
+        try:
+            drop_uid = int(os.environ["SUDO_UID"])
+            drop_gid = int(os.environ["SUDO_GID"])
+        except (KeyError, ValueError) as exc:
+            raise RuntimeError("sudo runner UID/GID unavailable for unprivileged escape test") from exc
+        if drop_uid == 0 or drop_gid == 0:
+            raise RuntimeError("refusing to run escape test without a non-root runner identity")
+        evidence["unprivileged_identity"] = {"uid": drop_uid, "gid": drop_gid}
         if not os.access(parent, os.W_OK | os.X_OK):
             raise RuntimeError("current cgroup is not writable; no fallback to parent/system cgroups")
         if not Path(parent, "cgroup.procs").is_file() or not Path(parent, "cgroup.events").is_file():
@@ -218,7 +249,7 @@ def main() -> int:
             marker = os.path.join(tmp, "source-open.marker")
             Path(fixture).write_bytes(b"disposable fixture only")
             worker = subprocess.Popen(
-                [sys.executable, "-c", WORKER, sys.executable, fixture, marker],
+                [sys.executable, "-c", WORKER, sys.executable, fixture, marker, parent,\n                 str(drop_uid), str(drop_gid)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1,
             )
@@ -273,7 +304,7 @@ def main() -> int:
             raise RuntimeError("target cgroup is not empty after observer result")
         os.rmdir(child)
         evidence["sequence"].append("empty_child_cgroup_removed")
-        evidence["status"] = "PASS_BASIC_DESCENDANT_KILL_ONLY"
+        evidence["status"] = "PASS_BASIC_DESCENDANT_KILL_AND_PARENT_CONTROL_WRITE_DENIAL"
         print(json.dumps(evidence, sort_keys=True, indent=2), flush=True)
         return 0
     except Exception as exc:
