@@ -2,6 +2,12 @@ name: Disposable cgroup-v2 containment PoC
 
 on:
   workflow_dispatch:
+    inputs:
+      inject_observer_loss:
+        description: 'Inject an observer exit; expect INCONCLUSIVE and owned-child cleanup (never PASS)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +31,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          sudo -E python3 scripts/probe_cgroup_v2_containment.py | tee cgroup-v2-evidence.json
+          if [[ "${{ inputs.inject_observer_loss }}" == "true" ]]; then
+            sudo -E python3 scripts/probe_cgroup_v2_containment.py --inject-observer-loss | tee cgroup-v2-evidence.json
+          else
+            sudo -E python3 scripts/probe_cgroup_v2_containment.py | tee cgroup-v2-evidence.json
+          fi
 
       - name: Preserve evidence even when the probe fails
         if: always()
