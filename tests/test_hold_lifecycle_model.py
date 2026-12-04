@@ -334,7 +334,7 @@ class HoldLifecycleModelTests(unittest.TestCase):
         with self.assertRaises(StaleVersion):
             self.hold.release_verified(
                 expected_version=1, claim_token="claim-A", generation=7,
-                proof=verifier(self.identity), trusted_verifiers=self.trusted,
+                proof=verifier(self.identity),
             )
         self.assertFalse(self.hold.source_retained)
 
