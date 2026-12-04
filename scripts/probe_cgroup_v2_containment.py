@@ -287,6 +287,24 @@ def main() -> int:
         print(json.dumps(evidence, sort_keys=True, indent=2), flush=True)
         return 2
     finally:
+        # Best-effort cleanup is confined to the uniquely named child created
+        # by this run. Never write to the parent cgroup or any sibling.
+        if child and os.path.isdir(child):
+            try:
+                kill_file = Path(child, "cgroup.kill")
+                if kill_file.is_file():
+                    kill_file.write_text("1")
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline:
+                        if read_events(child).get("populated") == 0:
+                            break
+                        time.sleep(0.05)
+                    if read_events(child).get("populated") == 0:
+                        os.rmdir(child)
+            except Exception:
+                # The runner is ephemeral; retain the inconclusive evidence
+                # rather than attempting cleanup outside this child cgroup.
+                pass
         if worker is not None and worker.poll() is None:
             worker.kill()
             try:
