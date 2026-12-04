@@ -26,3 +26,12 @@ jobs:
         run: |
           set -o pipefail
           sudo -E python3 scripts/probe_cgroup_v2_containment.py | tee cgroup-v2-evidence.json
+
+      - name: Preserve evidence even when the probe fails
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cgroup-v2-containment-evidence
+          path: cgroup-v2-evidence.json
+          if-no-files-found: warn
+          retention-days: 3
