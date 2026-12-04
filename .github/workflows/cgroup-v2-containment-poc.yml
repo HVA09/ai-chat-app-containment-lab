@@ -18,6 +18,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Validate probe syntax
+        run: python3 -m py_compile scripts/probe_cgroup_v2_containment.py
+
       - name: Run fail-closed disposable containment probe
         shell: bash
         run: |
