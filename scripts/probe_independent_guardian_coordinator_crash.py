@@ -134,7 +134,8 @@ def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
         target_cg=parent_cg.rstrip("/")+"/"+name
         if d.get("child_cgroup")!=target_cg: raise RuntimeError("target cgroup identity mismatch")
         expected=int(d["coordinator_starttime"])
-        if starttime(coord_pid)!=expected: raise RuntimeError("coordinator starttime mismatch")
+        if Path(f"/proc/{coord_pid}").exists() and starttime(coord_pid)!=expected:
+            raise RuntimeError("coordinator starttime mismatch")
         for pid in d["worker_pids"]:
             if pcg(int(pid))!=target_cg: raise RuntimeError("worker tree not contained")
         if d.get("source_open_marker")!="SOURCE_OPENED_AFTER_MEMBERSHIP_VERIFICATION":
