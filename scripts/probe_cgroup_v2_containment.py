@@ -136,7 +136,7 @@ def read_line_timeout(stream, timeout: float) -> str:
     return value.strip()
 
 
-def observer(parent: str, child: str, nonce: str) -> int:
+def observer(parent: str, child: str, nonce: str, expected_parent_cgroup: str) -> int:
     evidence = {
         "role": "independent-observer-process",
         "nonce": nonce,
@@ -151,9 +151,9 @@ def observer(parent: str, child: str, nonce: str) -> int:
             raise RuntimeError("target is not a direct child of the current cgroup")
         if not os.path.basename(child_real).startswith("containment-poc-"):
             raise RuntimeError("target child name does not match PoC prefix")
-        expected_child_cgroup = evidence["observer_cgroup"].rstrip("/") + "/" + os.path.basename(child_real)
-        if evidence["observer_cgroup"] == expected_child_cgroup:
-            raise RuntimeError("observer is inside target cgroup")
+        if evidence["observer_cgroup"] != expected_parent_cgroup:
+            raise RuntimeError("observer is not in the original coordinator cgroup")
+        expected_child_cgroup = expected_parent_cgroup.rstrip("/") + "/" + os.path.basename(child_real)
         evidence["expected_child_cgroup"] = expected_child_cgroup
         if not os.path.isfile(os.path.join(child, "cgroup.kill")):
             raise RuntimeError("cgroup.kill unavailable in target child")
@@ -180,8 +180,8 @@ def observer(parent: str, child: str, nonce: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) == 5 and sys.argv[1] == "--observe":
-        return observer(sys.argv[2], sys.argv[3], sys.argv[4])
+    if len(sys.argv) == 6 and sys.argv[1] == "--observe":
+        return observer(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 
     evidence = {
         "status": "INCONCLUSIVE",
@@ -259,7 +259,7 @@ def main() -> int:
             worker.wait(timeout=3)
             evidence["sequence"].append("supervisor_killed_abruptly")
             observer_proc = subprocess.Popen(
-                [sys.executable, os.path.abspath(__file__), "--observe", parent, child, evidence["nonce"]],
+                [sys.executable, os.path.abspath(__file__), "--observe", parent, child, evidence["nonce"], cg_path],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             observer_output, observer_error = observer_proc.communicate(timeout=12)
