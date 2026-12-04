@@ -247,7 +247,11 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="cgroup-v2-poc-") as tmp:
             fixture = os.path.join(tmp, "disposable-fixture.bin")
             marker = os.path.join(tmp, "source-open.marker")
+            os.chmod(tmp, 0o755)
             Path(fixture).write_bytes(b"disposable fixture only")
+            os.chmod(fixture, 0o644)
+            Path(marker).write_text("", encoding="utf-8")
+            os.chmod(marker, 0o666)
             worker = subprocess.Popen(
                 [sys.executable, "-c", WORKER, sys.executable, fixture, marker, parent,
                  str(drop_uid), str(drop_gid)],
