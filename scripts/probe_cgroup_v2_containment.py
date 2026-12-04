@@ -66,7 +66,7 @@ if sys.stdin.readline().strip() != "OPEN_SOURCE":
 with open(fixture, "rb") as source:
     source.read(1)
 with open(marker, "w", encoding="utf-8") as out:
-    out.write("source-opened-after-membership-check")
+    out.write("SOURCE_OPEN_CONFIRMED_AFTER_MEMBERSHIP_CHECKS")
 time.sleep(600)
 '''
 helper = subprocess.Popen([python, "-c", helper_code, fixture, marker],
@@ -250,7 +250,7 @@ def main() -> int:
             os.chmod(tmp, 0o755)
             Path(fixture).write_bytes(b"disposable fixture only")
             os.chmod(fixture, 0o644)
-            Path(marker).write_text("", encoding="utf-8")
+            Path(marker).write_text("PENDING", encoding="utf-8")
             os.chmod(marker, 0o666)
             worker = subprocess.Popen(
                 [sys.executable, "-c", WORKER, sys.executable, fixture, marker, parent,
@@ -292,11 +292,17 @@ def main() -> int:
             worker.stdin.write("OPEN_SOURCE\n")
             worker.stdin.flush()
             deadline = time.monotonic() + 4
-            while time.monotonic() < deadline and not os.path.exists(marker):
+            while time.monotonic() < deadline:
+                try:
+                    marker_value = Path(marker).read_text(encoding="utf-8")
+                except FileNotFoundError:
+                    marker_value = ""
+                if marker_value == "SOURCE_OPEN_CONFIRMED_AFTER_MEMBERSHIP_CHECKS":
+                    break
                 time.sleep(0.02)
-            if not os.path.exists(marker):
-                raise RuntimeError("source-open marker was not observed")
-            evidence["source_open_marker"] = Path(marker).read_text()
+            else:
+                raise RuntimeError("source-open completion marker was not observed")
+            evidence["source_open_marker"] = marker_value
             evidence["sequence"].append("source_opened_after_membership_checks")
 
             os.kill(worker.pid, signal.SIGKILL)
