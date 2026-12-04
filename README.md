@@ -1,33 +1,36 @@
 # Disposable cgroup-v2 containment lab
 
-This private repository contains a narrowly scoped, manually triggered Linux containment probe. It is separate from the application repository and does not deploy or modify the application.
+This private repository hosts isolated Linux containment experiments and lifecycle contract tests. It is separate from the application repository. It does not deploy, migrate, or modify the application.
 
-## Run
+## Completed evidence
 
-1. For the normal bounded descendant-kill check, open **Actions → Disposable cgroup-v2 containment PoC** and run it with the default input.
-2. For observer-loss fault injection, open **Actions → Observer-loss fail-closed fault injection** and select **Run workflow** on `main`. This dedicated workflow always injects observer loss; there is no checkbox to miss.
-3. Wait for the job to finish. Its probe command must return nonzero, while the workflow validates the `INCONCLUSIVE` result and owned-child cleanup before reporting success.
-4. Inspect the job log and download the `observer-loss-fault-injection-evidence` artifact.
+- **Basic cgroup-v2 containment:** the ephemeral GitHub-hosted Ubuntu runner demonstrated placement-before-source-open, descendant termination with `cgroup.kill`, kernel-confirmed `populated=0`, and a narrow unprivileged parent-control write-open denial check. This remains a basic runner-specific PoC, not release-grade proof.
+- **Observer-loss injection:** a dedicated fault-injection workflow returned `INCONCLUSIVE`, failed closed, and cleaned only its uniquely owned child cgroup.
+- **Independent coordinator crash:** the Draft lab PR [#1](https://github.com/HVA09/ai-chat-app-containment-lab/pull/1) contains the independent sibling-guardian PoC. Exact-head PR run [47353639820](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47353639820) succeeded. The harness confirmed coordinator `SIGKILL`; the guardian observed exit, killed the nonce-bound worker tree, verified `cgroup.events populated=0` and empty `cgroup.procs`, then removed the child cgroup.
+- **In-memory hold lifecycle model:** exact-head PR run [47353639925](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47353639925) passed 13 tests covering state transitions, source-access gating, identity binding, fail-closed release, and concurrent compare-and-swap.
+- **Disposable PostgreSQL contract:** exact-head PR run [47353639872](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47353639872) passed 7 tests against a temporary PostgreSQL 16 service, including SQL state transitions, a release CHECK constraint, evidence persistence, and a two-connection race with one winner.
 
-The workflow is manual-only, runs on an ephemeral GitHub-hosted Ubuntu 24.04 runner, has a five-minute job timeout, and requests only `contents: read`.
+These results are confined to the exact ephemeral GitHub-hosted runner/kernel and disposable database used by each run. They are not evidence about any production host.
 
-## Interpretation
+## Workflows
 
-- `PASS_BASIC_DESCENDANT_KILL_AND_PARENT_CONTROL_WRITE_DENIAL`: this runner/kernel demonstrated the limited normal sequence recorded in the JSON evidence. This is not release-grade proof and does not establish behavior on any production host.
-- `INCONCLUSIVE`: a required capability, permission, membership check, or observation was unavailable. Treat it as a failure for any activation decision.
-- Injected observer loss must record `observer.status = INCONCLUSIVE_INJECTED_OBSERVER_EXIT`, record `observer_failed_closed_no_release_proof`, never emit a PASS status, and record failure-path cleanup of only the uniquely owned child cgroup. The dedicated workflow treats this expected nonzero probe exit as a passing test only after checking all evidence markers.
-- A failed workflow is expected when the runner does not expose a writable delegated cgroup subtree.
+On `main`, the **Disposable cgroup-v2 containment PoC** and **Observer-loss fail-closed fault injection** workflows are manually triggered. The independent-guardian and hold-lifecycle workflows are currently in Draft PR #1; they are not yet part of the default branch.
 
 ## Safety boundary
 
-The probe creates one uniquely named child beneath its own current cgroup. It never writes to the parent cgroup, siblings, or system-wide cgroup controls; it moves only its own blocked supervisor process and its descendants. It uses a disposable fixture file. Failure cleanup targets only that child cgroup. The hosted runner is ephemeral.
+- No application runtime, worker, scheduler, dispatcher, reconciler, or cleanup job is enabled.
+- No application database, migration, storage service, production secret, or external service is used.
+- The cgroup experiments touch only a uniquely named child beneath the workflow's own current cgroup and use disposable fixtures.
+- The PostgreSQL contract workflow uses an ephemeral service container and test-only table; it does not connect to the application database.
+- The hold-lifecycle code is a specification/test prototype, not the application's SQLAlchemy/Alembic implementation or a deployed cryptographic verifier.
 
-Do not add application credentials, secrets, production data, or external services to this lab. Do not use the result to justify enabling upload workers, parser holds, migrations, schedulers, or cleanup jobs.
+Do not use these results to authorize upload-worker activation, parser-hold release in production, migrations, deployment, or cleanup execution.
 
-## Known limitations
+## Remaining proof gates
 
-This PoC covers placement-before-source-open, an unprivileged worker's denied write-open attempts against the parent cgroup controls (`cgroup.procs`, `cgroup.subtree_control`, and `cgroup.kill`), and cgroup-wide descendant termination after abrupt supervisor loss. The write-denial check opens controls without writing; if any write-open unexpectedly succeeds, the probe closes the descriptor without writing and fails closed. It does not prove comprehensive escape resistance (for example, privileged/capability-bearing parser behavior, delegated subtree manipulation, or every migration path), independent observer survival across its own failure, host reboot/recovery, kernel compromise resistance, durable-hold database race safety, or any hosted production environment behavior. The permission check is a narrow discretionary-access-control test, not a general cgroup sandbox certification.
+1. **Real reboot/recovery:** still blocked. It requires a disposable VM plus an independent external controller. A second GitHub Actions job is not a reboot test.
+2. **Target-host delegation:** Render/production cgroup-v2 delegation has not been tested.
+3. **Escape resistance:** privileged/capability-bearing parser behavior, delegated subtree manipulation, and all migration/escape paths remain unproven.
+4. **Application integration:** no application DB transaction/locking proof, cryptographic verifier implementation, worker integration, or migration graph validation has been completed.
 
-## Next proof gates
-
-The coordinator-crash and reboot/recovery requirements are specified in [the coordinator-crash and reboot/recovery protocol](docs/coordinator-crash-and-reboot-recovery-protocol.md). That document is design only; no coordinator-crash test has run. A valid crash test requires a guardian started by the workflow harness as a sibling of the coordinator, not a child launched by the coordinator. A real reboot/recovery test is blocked on obtaining a disposable VM and an independent external controller; a second GitHub Actions job is not a reboot test. Keep both gates open and do not use the current PoC to authorize runtime activation.
+Keep all runtime and production gates closed until these proofs and independent review are complete.
