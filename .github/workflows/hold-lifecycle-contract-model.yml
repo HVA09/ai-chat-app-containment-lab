@@ -1,0 +1,31 @@
+name: Hold lifecycle contract model
+
+on:
+  push:
+    branches:
+      - poc/independent-guardian-coordinator-crash-20261204
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model-tests:
+    name: Run non-runtime hold lifecycle contract tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout private lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Compile model tests
+        run: python3 -m py_compile tests/test_hold_lifecycle_model.py
+
+      - name: Run lifecycle invariants and concurrency tests
+        run: python3 -m unittest discover -s tests -p 'test_hold_lifecycle_model.py' -v

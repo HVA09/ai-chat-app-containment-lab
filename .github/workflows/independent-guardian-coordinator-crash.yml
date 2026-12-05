@@ -1,0 +1,43 @@
+name: Independent guardian coordinator-crash PoC
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - poc/independent-guardian-coordinator-crash-20261204
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  guardian-crash:
+    name: Verify independent guardian after coordinator SIGKILL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout private lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Validate PoC syntax
+        run: python3 -m py_compile scripts/probe_independent_guardian_coordinator_crash.py
+
+      - name: Run isolated coordinator-crash test
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo -E python3 scripts/probe_independent_guardian_coordinator_crash.py | tee coordinator-crash-evidence.json
+
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: independent-guardian-coordinator-crash-evidence
+          path: coordinator-crash-evidence.json
+          if-no-files-found: warn
+          retention-days: 3
