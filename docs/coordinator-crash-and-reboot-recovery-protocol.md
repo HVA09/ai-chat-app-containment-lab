@@ -2,7 +2,18 @@
 
 ## Status
 
-Design only. This document is not evidence that coordinator-crash or reboot recovery has been tested. The existing observer-loss test covers a different fault: the coordinator remains alive, its observer child exits, and the coordinator performs bounded cleanup of its uniquely owned child cgroup.
+Design plus a bounded, successful independent-guardian coordinator-crash PoC on an ephemeral GitHub-hosted Ubuntu runner. The evidence is limited to the exact lab commit `1b34fbfa632088fab5d5601260751b0a496799c5`; it is not a reboot/recovery test or production containment proof.
+
+The inspected workflow artifact is `independent-guardian-coordinator-crash-evidence` (artifact ID `15929317549`). Its ZIP SHA-256 was independently recomputed as:
+
+`50f0956afcee7f8bfd4f9a3a9f20fac8f06ce08a44becf368456e86014a05fe2`
+
+The JSON inside the ZIP records `coordinator_returncode=-9`, `exit_observation=PIDFD_CONFIRMED_COORDINATOR_EXIT`, `events_after_kill.populated=0`, and `remaining_pids=[]`, with the guardian and coordinator in the expected sibling/child cgroup arrangement. The reported result is `PASS_GUARDIAN_REAPED_TREE_AFTER_COORDINATOR_SIGKILL`. This proves only the bounded scenario exercised by that run on that ephemeral runner/kernel.
+
+Exact-head workflow evidence on `1b34fbfa632088fab5d5601260751b0a496799c5`:
+- Independent guardian coordinator-crash PoC: run [47511772210](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772210) — success.
+- Hold lifecycle contract model: run [47511772327](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772327) — success.
+- Disposable PostgreSQL hold lifecycle contract: run [47511772166](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772166) — success.
 
 ## Required separation of roles
 
@@ -58,6 +69,7 @@ A workflow may report success only when the test's expected fault outcome and ev
 
 - Basic descendant termination and parent-control write-open denial: demonstrated on the recorded ephemeral GitHub-hosted runner only.
 - Observer-loss injection: demonstrated; INCONCLUSIVE was preserved and the uniquely owned child was cleaned by the still-live coordinator.
-- Coordinator crash with an independently supervised guardian: NOT TESTED.
+- Independent guardian after coordinator SIGKILL: demonstrated on the ephemeral runner for exact commit `1b34fbfa632088fab5d5601260751b0a496799c5`; see the artifact and three workflow runs recorded above.
 - Real reboot/recovery on the same disposable host: BLOCKED; GitHub-hosted runner lifecycle does not support this proof.
 - Production/Render host delegation: NOT TESTED.
+- Application SQLAlchemy/Alembic integration, worker integration, cryptographic verifier authenticity, guardian restart, comprehensive escape resistance, and production-host equivalence: NOT ESTABLISHED.
