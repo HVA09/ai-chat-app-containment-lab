@@ -116,11 +116,12 @@ def await_exit(pid, expected, timeout, pidfd):
         time.sleep(.02)
     raise TimeoutError("coordinator exit observation timed out")
 
-def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid,guardian_ready):
+def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid,guardian_started,guardian_ready):
     coord_pid=int(coord_pid)
     proof={"role":"independent-guardian","guardian_pid":os.getpid(),"guardian_cgroup":pcg(os.getpid()),"nonce":nonce}
     try:
         if proof["guardian_cgroup"]!=parent_cg: raise RuntimeError("guardian not sibling in parent cgroup")
+        Path(guardian_started).write_text("GUARDIAN_READY_BEFORE_COORDINATOR_START")
         deadline=time.monotonic()+12
         while time.monotonic()<deadline and not Path(manifest).is_file(): time.sleep(.02)
         if not Path(manifest).is_file(): raise TimeoutError("coordinator manifest missing")
@@ -181,6 +182,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="guardian-crash-poc-") as tmp:
         manifest=os.path.join(tmp,"manifest.json"); fixture=os.path.join(tmp,"fixture.bin")
         marker=os.path.join(tmp,"source-open.marker"); gate=os.path.join(tmp,"start-coordinator")
+        guardian_started=os.path.join(tmp,"guardian-started")
         guardian_ready=os.path.join(tmp,"guardian-ready")
         Path(fixture).write_bytes(b"disposable fixture")
         try:
@@ -189,8 +191,14 @@ def main():
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
             # Guardian is a sibling started before the coordinator creates its target cgroup.
             guardian_proc=subprocess.Popen([sys.executable,os.path.abspath(__file__),"--guardian",
-                manifest,parent,parent_cg,boot,nonce,str(coord.pid),guardian_ready],
+                manifest,parent,parent_cg,boot,nonce,str(coord.pid),guardian_started,guardian_ready],
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
+            guardian_start_deadline=time.monotonic()+5
+            while time.monotonic()<guardian_start_deadline and not Path(guardian_started).is_file():
+                if guardian_proc.poll() is not None: raise RuntimeError("guardian exited before startup readiness")
+                time.sleep(.02)
+            if not Path(guardian_started).is_file() or Path(guardian_started).read_text()!="GUARDIAN_READY_BEFORE_COORDINATOR_START":
+                raise TimeoutError("guardian did not confirm readiness before coordinator start")
             Path(gate).write_text("GO")
             ready,_,_=select.select([coord.stdout],[],[],15)
             if not ready: raise TimeoutError("coordinator did not become ready")
