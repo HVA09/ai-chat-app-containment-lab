@@ -89,30 +89,34 @@ def coordinator(manifest, parent, parent_cg, boot, nonce, fixture, marker, gate)
     except Exception as e:
         print("COORDINATOR_ERROR:"+type(e).__name__+":"+str(e),flush=True); return 2
 
-def await_exit(pid, expected, timeout):
-    fd=None
-    if hasattr(os,"pidfd_open"):
-        try: fd=os.pidfd_open(pid,0)
-        except ProcessLookupError:
-            if Path(f"/proc/{pid}").exists():
-                if starttime(pid)!=expected: raise RuntimeError("PID reuse detected")
-                raise RuntimeError("pidfd unavailable while coordinator exists")
-            return "PIDFD_OPEN_FOUND_PROCESS_ALREADY_EXITED"
-    if fd is not None:
+def open_coordinator_pidfd(pid, expected):
+    """Pin the coordinator identity before the harness is allowed to SIGKILL it."""
+    if not Path(f"/proc/{pid}").exists() or starttime(pid) != expected:
+        raise RuntimeError("coordinator identity unavailable before guardian arm")
+    if hasattr(os, "pidfd_open"):
         try:
-            if starttime(pid)!=expected: raise RuntimeError("coordinator identity changed")
-            ready,_,_=select.select([fd],[],[],timeout)
+            return os.pidfd_open(pid, 0)
+        except OSError as exc:
+            raise RuntimeError("pidfd_open failed; refusing an unpinned coordinator identity") from exc
+    return None
+
+
+def await_exit(pid, expected, timeout, pidfd):
+    if pidfd is not None:
+        try:
+            ready,_,_=select.select([pidfd],[],[],timeout)
             if not ready: raise TimeoutError("pidfd wait timed out")
             return "PIDFD_CONFIRMED_COORDINATOR_EXIT"
-        finally: os.close(fd)
+        finally:
+            os.close(pidfd)
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        if not Path(f"/proc/{pid}").exists(): return "PROC_CONFIRMED_COORDINATOR_EXIT"
+        if not Path(f"/proc/{pid}").exists(): return "PROC_IDENTITY_POLL_CONFIRMED_EXIT"
         if starttime(pid)!=expected: raise RuntimeError("PID reuse detected")
         time.sleep(.02)
     raise TimeoutError("coordinator exit observation timed out")
 
-def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
+def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid,guardian_ready):
     coord_pid=int(coord_pid)
     proof={"role":"independent-guardian","guardian_pid":os.getpid(),"guardian_cgroup":pcg(os.getpid()),"nonce":nonce}
     try:
@@ -142,7 +146,10 @@ def guardian(manifest,parent,parent_cg,boot,nonce,coord_pid):
             raise RuntimeError("source-open ordering proof missing")
         proof.update({"target_child":child,"target_child_cgroup":target_cg,"coordinator_pid":coord_pid,
                       "coordinator_starttime":expected,"worker_pids":d["worker_pids"],"membership":d["membership"]})
-        proof["exit_observation"]=await_exit(coord_pid,expected,12)
+        # Pin the exact coordinator process before the harness is permitted to kill it.
+        pidfd = open_coordinator_pidfd(coord_pid, expected)
+        Path(guardian_ready).write_text("GUARDIAN_ARMED")
+        proof["exit_observation"]=await_exit(coord_pid,expected,12,pidfd)
         Path(child,"cgroup.kill").write_text("1")
         deadline=time.monotonic()+8
         while time.monotonic()<deadline:
@@ -174,6 +181,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="guardian-crash-poc-") as tmp:
         manifest=os.path.join(tmp,"manifest.json"); fixture=os.path.join(tmp,"fixture.bin")
         marker=os.path.join(tmp,"source-open.marker"); gate=os.path.join(tmp,"start-coordinator")
+        guardian_ready=os.path.join(tmp,"guardian-ready")
         Path(fixture).write_bytes(b"disposable fixture")
         try:
             coord=subprocess.Popen([sys.executable,os.path.abspath(__file__),"--coordinator",
@@ -181,7 +189,7 @@ def main():
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
             # Guardian is a sibling started before the coordinator creates its target cgroup.
             guardian_proc=subprocess.Popen([sys.executable,os.path.abspath(__file__),"--guardian",
-                manifest,parent,parent_cg,boot,nonce,str(coord.pid)],
+                manifest,parent,parent_cg,boot,nonce,str(coord.pid),guardian_ready],
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
             Path(gate).write_text("GO")
             ready,_,_=select.select([coord.stdout],[],[],15)
@@ -191,6 +199,12 @@ def main():
             d=json.loads(Path(manifest).read_text())
             if int(d["coordinator_pid"])!=coord.pid: raise RuntimeError("manifest PID mismatch")
             child=d["child_path"]
+            arm_deadline=time.monotonic()+5
+            while time.monotonic()<arm_deadline and not Path(guardian_ready).is_file():
+                if guardian_proc.poll() is not None: raise RuntimeError("guardian exited before arming")
+                time.sleep(.02)
+            if not Path(guardian_ready).is_file() or Path(guardian_ready).read_text()!="GUARDIAN_ARMED":
+                raise TimeoutError("guardian did not pin coordinator identity before crash")
             os.kill(coord.pid,signal.SIGKILL); coord.wait(timeout=3)
             if coord.returncode!=-signal.SIGKILL: raise RuntimeError("coordinator not SIGKILL-confirmed")
             out,err=guardian_proc.communicate(timeout=18)
