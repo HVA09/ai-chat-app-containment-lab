@@ -1,19 +1,20 @@
 # Coordinator-crash and reboot/recovery test protocol
 
-## Status
+## Current verified evidence
 
-Design plus a bounded, successful independent-guardian coordinator-crash PoC on an ephemeral GitHub-hosted Ubuntu runner. The evidence is limited to the exact lab commit `1b34fbfa632088fab5d5601260751b0a496799c5`; it is not a reboot/recovery test or production containment proof.
+The current evidence-producing lab code commit is `f61778cee85303be56a8206e48b77a19331f9324`. The three PR workflows on that exact commit completed successfully:
 
-The inspected workflow artifact is `independent-guardian-coordinator-crash-evidence` (artifact ID `15929317549`). Its ZIP SHA-256 was independently recomputed as:
+- Independent guardian coordinator-crash PoC: [run 47532070708](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070708) — success.
+- Hold lifecycle contract model: [run 47532070733](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070733) — success.
+- Disposable PostgreSQL hold lifecycle contract: [run 47532070830](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070830) — success.
 
-`50f0956afcee7f8bfd4f9a3a9f20fac8f06ce08a44becf368456e86014a05fe2`
+The guardian workflow's inspected artifact is `independent-guardian-coordinator-crash-evidence` (artifact ID `15937951911`). The ZIP was downloaded and inspected; its recomputed SHA-256 is:
 
-The JSON inside the ZIP records `coordinator_returncode=-9`, `exit_observation=PIDFD_CONFIRMED_COORDINATOR_EXIT`, `events_after_kill.populated=0`, and `remaining_pids=[]`, with the guardian and coordinator in the expected sibling/child cgroup arrangement. The reported result is `PASS_GUARDIAN_REAPED_TREE_AFTER_COORDINATOR_SIGKILL`. This proves only the bounded scenario exercised by that run on that ephemeral runner/kernel.
+`d49673eb45360aed04bcfa9186e8c02761d81a54951335507d48de7e659f42bb`
 
-Exact-head workflow evidence on `1b34fbfa632088fab5d5601260751b0a496799c5`:
-- Independent guardian coordinator-crash PoC: run [47511772210](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772210) — success.
-- Hold lifecycle contract model: run [47511772327](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772327) — success.
-- Disposable PostgreSQL hold lifecycle contract: run [47511772166](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47511772166) — success.
+The JSON records `coordinator_returncode=-9`, `exit_observation=PIDFD_CONFIRMED_COORDINATOR_EXIT`, `events_after_kill.populated=0`, and `remaining_pids=[]`, with the bounded result `PASS_GUARDIAN_REAPED_TREE_AFTER_COORDINATOR_SIGKILL`. This is a limited proof-of-concept result on an ephemeral GitHub-hosted Ubuntu runner only. It is not a reboot/recovery test, production containment proof, or authenticated production verifier.
+
+The runs above validate the lab code at `f61778cee85303be56a8206e48b77a19331f9324`. Any later documentation-only commit must have its own exact-head workflow runs; those runs do not change the code commit to which the inspected artifact refers.
 
 ## Required separation of roles
 
@@ -67,9 +68,14 @@ A workflow may report success only when the test's expected fault outcome and ev
 
 ## Current gate
 
-- Basic descendant termination and parent-control write-open denial: demonstrated on the recorded ephemeral GitHub-hosted runner only.
-- Observer-loss injection: demonstrated; INCONCLUSIVE was preserved and the uniquely owned child was cleaned by the still-live coordinator.
-- Independent guardian after coordinator SIGKILL: demonstrated on the ephemeral runner for exact commit `1b34fbfa632088fab5d5601260751b0a496799c5`; see the artifact and three workflow runs recorded above.
-- Real reboot/recovery on the same disposable host: BLOCKED; GitHub-hosted runner lifecycle does not support this proof.
-- Production/Render host delegation: NOT TESTED.
-- Application SQLAlchemy/Alembic integration, worker integration, cryptographic verifier authenticity, guardian restart, comprehensive escape resistance, and production-host equivalence: NOT ESTABLISHED.
+- **Independent guardian after coordinator SIGKILL:** bounded PoC demonstrated on ephemeral GitHub-hosted Ubuntu for lab code commit `f61778cee85303be56a8206e48b77a19331f9324`; see artifact `15937951911`, digest `d49673eb45360aed04bcfa9186e8c02761d81a54951335507d48de7e659f42bb`, and workflow runs `47532070708`, `47532070733`, and `47532070830` above.
+- **Real reboot/recovery on the same disposable host:** BLOCKED; GitHub-hosted runner lifecycle does not support this proof.
+- **Production/Render cgroup delegation:** NOT TESTED.
+- **Application SQLAlchemy/Alembic integration and worker integration:** NOT ESTABLISHED.
+- **Cryptographic verifier authenticity:** NOT ESTABLISHED; the inspected artifact is ordinary workflow evidence, not a signed/authenticated verifier envelope.
+- **Guardian restart:** NOT TESTED.
+- **Comprehensive escape resistance:** NOT ESTABLISHED.
+- **Production-host equivalence:** NOT ESTABLISHED.
+
+The earlier runs on lab code commit `1b34fbfa632088fab5d5601260751b0a496799c5` are historical evidence and are not the current exact-head evidence. The current exact-head evidence is the `f61778...` set listed above.
+
