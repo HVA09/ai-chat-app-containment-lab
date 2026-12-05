@@ -12,14 +12,14 @@ A valid coordinator-crash test must have three independently supervised roles:
 2. **Guardian**: started by the workflow harness (not by the coordinator), remains outside the target child cgroup, and receives a one-time target identity over a private pipe. It must not trust a caller-provided path without validating that the target is a direct child of the expected delegated parent and matches the run nonce.
 3. **Coordinator**: owns the disposable worker tree and is the process deliberately terminated by the harness.
 
-The guardian must be alive and ready before the coordinator is allowed to create or populate the target child cgroup. The coordinator must publish the target identity only after creating the uniquely named child and before moving any worker or opening the fixture source.
+The guardian must be alive, confirm its expected sibling-cgroup membership, and publish a startup-ready marker before the harness opens the coordinator start gate. Only then may the coordinator create or populate the target child cgroup. The coordinator must atomically publish the target identity only after creating the uniquely named child and before moving any worker or opening the fixture source.
 
 ## Coordinator-crash scenario
 
 1. Start the guardian as a sibling of the coordinator under the workflow harness.
 2. Verify and record that guardian membership is outside the target child cgroup and remains under the same delegated parent.
 3. Start the coordinator with a fresh random nonce. The coordinator creates exactly one uniquely named child cgroup under its own delegated parent.
-4. Coordinator publishes `{nonce, boot_id, parent_cgroup, child_cgroup}` to the guardian through an inherited private pipe. Guardian validates all fields against `/proc`, the current boot ID, and the direct-child relationship; it rejects path traversal, symlinks, stale nonce, and any target outside the one permitted child.
+4. Coordinator atomically publishes `{nonce, boot_id, parent_cgroup, child_cgroup}` in a run-private manifest. Guardian validates all fields against `/proc`, the current boot ID, and the direct-child relationship; it rejects path traversal, symlinks, stale nonce, and any target outside the one permitted child. The harness does not open the coordinator start gate until the guardian startup-ready marker is present.
 5. Coordinator places the worker, helper, and descendant in the child cgroup and verifies every PID's membership before the fixture source is opened.
 6. Harness waits for a deterministic `READY_TO_CRASH` handshake emitted only after the membership and source-open-order checks are recorded.
 7. Harness sends SIGKILL to the coordinator PID (not to the guardian or workflow harness).
