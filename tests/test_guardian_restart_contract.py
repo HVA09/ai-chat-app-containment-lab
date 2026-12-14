@@ -138,7 +138,14 @@ class GuardianRestartContractTests(unittest.TestCase):
         if reason:
             self.assertIn(reason, result.reasons)
 
-    def test_even_complete_record_cannot_authorize_release_without_verifier(self) -> None:
+    def test_complete_record_still_cannot_authorize_release_without_real_verifier(self) -> None:
+        result = evaluate_guardian_restart(complete_record())
+        self.assertEqual(result.decision, RecoveryDecision.INCONCLUSIVE)
+        self.assertFalse(result.release_authorized)
+        self.assertTrue(result.fail_closed)
+        self.assertIn("cryptographic_verifier_not_implemented", result.reasons)
+
+    def test_missing_external_authenticator_is_rejected(self) -> None:
         self.assert_inconclusive(
             complete_record(external_authenticator_verified=False),
             "external_authenticator_not_verified",
