@@ -1,8 +1,20 @@
 # Coordinator-crash and reboot/recovery test protocol
 
-## Status
+## Current verified evidence
 
-Design only. This document is not evidence that coordinator-crash or reboot recovery has been tested. The existing observer-loss test covers a different fault: the coordinator remains alive, its observer child exits, and the coordinator performs bounded cleanup of its uniquely owned child cgroup.
+The current evidence-producing lab code commit is `f61778cee85303be56a8206e48b77a19331f9324`. The three PR workflows on that exact commit completed successfully:
+
+- Independent guardian coordinator-crash PoC: [run 47532070708](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070708) — success.
+- Hold lifecycle contract model: [run 47532070733](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070733) — success.
+- Disposable PostgreSQL hold lifecycle contract: [run 47532070830](https://github.com/HVA09/ai-chat-app-containment-lab/actions/runs/47532070830) — success.
+
+The guardian workflow's inspected artifact is `independent-guardian-coordinator-crash-evidence` (artifact ID `15937951911`). The ZIP was downloaded and inspected; its recomputed SHA-256 is:
+
+`d49673eb45360aed04bcfa9186e8c02761d81a54951335507d48de7e659f42bb`
+
+The JSON records `coordinator_returncode=-9`, `exit_observation=PIDFD_CONFIRMED_COORDINATOR_EXIT`, `events_after_kill.populated=0`, and `remaining_pids=[]`, with the bounded result `PASS_GUARDIAN_REAPED_TREE_AFTER_COORDINATOR_SIGKILL`. This is a limited proof-of-concept result on an ephemeral GitHub-hosted Ubuntu runner only. It is not a reboot/recovery test, production containment proof, or authenticated production verifier.
+
+The runs above validate the lab code at `f61778cee85303be56a8206e48b77a19331f9324`. Any later documentation-only commit must have its own exact-head workflow runs; those runs do not change the code commit to which the inspected artifact refers.
 
 ## Required separation of roles
 
@@ -12,14 +24,14 @@ A valid coordinator-crash test must have three independently supervised roles:
 2. **Guardian**: started by the workflow harness (not by the coordinator), remains outside the target child cgroup, and receives a one-time target identity over a private pipe. It must not trust a caller-provided path without validating that the target is a direct child of the expected delegated parent and matches the run nonce.
 3. **Coordinator**: owns the disposable worker tree and is the process deliberately terminated by the harness.
 
-The guardian must be alive and ready before the coordinator is allowed to create or populate the target child cgroup. The coordinator must publish the target identity only after creating the uniquely named child and before moving any worker or opening the fixture source.
+The guardian must be alive, confirm its expected sibling-cgroup membership, and publish a startup-ready marker before the harness opens the coordinator start gate. Only then may the coordinator create or populate the target child cgroup. The coordinator must atomically publish the target identity only after creating the uniquely named child and before moving any worker or opening the fixture source.
 
 ## Coordinator-crash scenario
 
 1. Start the guardian as a sibling of the coordinator under the workflow harness.
 2. Verify and record that guardian membership is outside the target child cgroup and remains under the same delegated parent.
 3. Start the coordinator with a fresh random nonce. The coordinator creates exactly one uniquely named child cgroup under its own delegated parent.
-4. Coordinator publishes `{nonce, boot_id, parent_cgroup, child_cgroup}` to the guardian through an inherited private pipe. Guardian validates all fields against `/proc`, the current boot ID, and the direct-child relationship; it rejects path traversal, symlinks, stale nonce, and any target outside the one permitted child.
+4. Coordinator atomically publishes `{nonce, boot_id, parent_cgroup, child_cgroup}` in a run-private manifest. Guardian validates all fields against `/proc`, the current boot ID, and the direct-child relationship; it rejects path traversal, symlinks, stale nonce, and any target outside the one permitted child. The harness does not open the coordinator start gate until the guardian startup-ready marker is present.
 5. Coordinator places the worker, helper, and descendant in the child cgroup and verifies every PID's membership before the fixture source is opened.
 6. Harness waits for a deterministic `READY_TO_CRASH` handshake emitted only after the membership and source-open-order checks are recorded.
 7. Harness sends SIGKILL to the coordinator PID (not to the guardian or workflow harness).
@@ -56,8 +68,14 @@ A workflow may report success only when the test's expected fault outcome and ev
 
 ## Current gate
 
-- Basic descendant termination and parent-control write-open denial: demonstrated on the recorded ephemeral GitHub-hosted runner only.
-- Observer-loss injection: demonstrated; INCONCLUSIVE was preserved and the uniquely owned child was cleaned by the still-live coordinator.
-- Coordinator crash with an independently supervised guardian: NOT TESTED.
-- Real reboot/recovery on the same disposable host: BLOCKED; GitHub-hosted runner lifecycle does not support this proof.
-- Production/Render host delegation: NOT TESTED.
+- **Independent guardian after coordinator SIGKILL:** bounded PoC demonstrated on ephemeral GitHub-hosted Ubuntu for lab code commit `f61778cee85303be56a8206e48b77a19331f9324`; see artifact `15937951911`, digest `d49673eb45360aed04bcfa9186e8c02761d81a54951335507d48de7e659f42bb`, and workflow runs `47532070708`, `47532070733`, and `47532070830` above.
+- **Real reboot/recovery on the same disposable host:** BLOCKED; GitHub-hosted runner lifecycle does not support this proof.
+- **Production/Render cgroup delegation:** NOT TESTED.
+- **Application SQLAlchemy/Alembic integration and worker integration:** NOT ESTABLISHED.
+- **Cryptographic verifier authenticity:** NOT ESTABLISHED; the inspected artifact is ordinary workflow evidence, not a signed/authenticated verifier envelope.
+- **Guardian restart:** NOT TESTED.
+- **Comprehensive escape resistance:** NOT ESTABLISHED.
+- **Production-host equivalence:** NOT ESTABLISHED.
+
+The earlier runs on lab code commit `1b34fbfa632088fab5d5601260751b0a496799c5` are historical evidence and are not the current exact-head evidence. The current exact-head evidence is the `f61778...` set listed above.
+
