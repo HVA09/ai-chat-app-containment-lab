@@ -1,0 +1,31 @@
+name: Guardian restart authenticity contract
+
+on:
+  pull_request:
+    paths:
+      - "tests/test_guardian_restart_contract.py"
+      - ".github/workflows/guardian-restart-authenticity-contract.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guardian-restart-authenticity-contract-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout private lab repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Compile and run fail-closed contract tests
+        run: |
+          python3 -m py_compile tests/test_guardian_restart_contract.py
+          python3 -m unittest discover -s tests -p "test_guardian_restart_contract.py" -v
